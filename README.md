@@ -18,7 +18,7 @@ When gas levels exceed a predefined safe limit, the physical ESP32 triggers hard
 
 To run the physical integration, you will need:
 * 1x **ESP32 Microcontroller**
-* 1x **Gas Sensor** (e.g., MQ-2, MQ-3, MQ-9) connected to Analog Pin **34**.
+* 1x **Gas Sensor** (MQ-2) connected to Analog Pin **34**.
 * 1x **5V Relay** (for an exhaust fan) connected to Digital Pin **26**.
 * 1x **Servo Motor** (for a gas valve) connected to Digital Pin **32**.
 
