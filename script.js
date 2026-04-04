@@ -112,27 +112,93 @@ function pad(num, size) {
     return s;
 }
 
-// Simulation loop
-setInterval(() => {
-    // Math to simulate gas leakage and exhaustion
-    let drift = (Math.random() - 0.45) * 40;
+// ====== WEB SERIAL API LOGIC ======
+let port;
+let reader;
+let inputDone;
+let inputStream;
 
-    // If exhaust fan is on, the gas clears rapidly
-    if (isAlert) {
-        drift -= 40;
+const connectBtn = document.getElementById('connect-btn');
+
+connectBtn.addEventListener('click', async () => {
+    if (port) {
+        await disconnectUSB();
+        return;
     }
+    await connectUSB();
+});
 
-    // Random sudden leaks
-    if (Math.random() > 0.90 && !isAlert) {
-        drift += 100 + Math.random() * 200;
+async function connectUSB() {
+    try {
+        if (!navigator.serial) {
+            alert('Web Serial API is not supported in this browser. Please use Google Chrome or Microsoft Edge.');
+            return;
+        }
+        
+        // Request a port and open a connection at 19200 baud (matching ESP32 code)
+        port = await navigator.serial.requestPort();
+        await port.open({ baudRate: 19200 });
+        
+        connectBtn.innerHTML = '<i class="fa-brands fa-usb"></i> DISCONNECT';
+        connectBtn.classList.add('connected');
+        
+        // Read the stream
+        let decoder = new TextDecoderStream();
+        inputDone = port.readable.pipeTo(decoder.writable);
+        inputStream = decoder.readable;
+        reader = inputStream.getReader();
+        
+        readLoop();
+    } catch (err) {
+        console.error('Error opening port:', err);
     }
+}
 
-    currentPPM += drift;
-    if (currentPPM < 50) currentPPM = 50 + Math.random() * 20;
-    if (currentPPM > 999) currentPPM = 999;
+async function disconnectUSB() {
+    if (reader) {
+        await reader.cancel();
+        await inputDone.catch(() => {});
+        reader = null;
+        inputDone = null;
+    }
+    if (port) {
+        await port.close();
+        port = null;
+    }
+    
+    connectBtn.innerHTML = '<i class="fa-brands fa-usb"></i> CONNECT ESP32';
+    connectBtn.classList.remove('connected');
+}
 
-    currentPPM = Math.round(currentPPM);
+let buffer = '';
 
+async function readLoop() {
+    while (true) {
+        const { value, done } = await reader.read();
+        if (value) {
+            buffer += value;
+            let lines = buffer.split('\n');
+            buffer = lines.pop(); // Keep the incomplete remaining characters in the buffer
+            
+            for (let line of lines) {
+                line = line.trim();
+                // Check if the line is purely a number (our gasValue)
+                if (line && !isNaN(line)) {
+                    let newPPM = parseInt(line, 10);
+                    updateGasData(newPPM);
+                }
+            }
+        }
+        if (done) {
+            reader.releaseLock();
+            break;
+        }
+    }
+}
+
+function updateGasData(newPPM) {
+    currentPPM = newPPM;
+    
     // Update Data Array
     gasData.push(currentPPM);
     gasData.shift();
@@ -142,8 +208,7 @@ setInterval(() => {
 
     updateUI(isAlert);
     gasChart.update();
-
-}, 1000);
+}
 
 function updateUI(alertState) {
     currentValueEl.textContent = pad(currentPPM, 3);
